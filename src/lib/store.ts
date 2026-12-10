@@ -248,7 +248,7 @@ declare global {
   var __stroiuchot_store_version: number | undefined;
 }
 
-const STORE_READ_TTL_MS = 800;
+const STORE_READ_TTL_MS = 5000;
 
 let cache: Store | null = null;
 let storeVersion = 0;
@@ -275,6 +275,13 @@ function touchCache(storeData: Store, version?: number) {
     storeVersion = version;
     globalThis.__stroiuchot_store_version = version;
   }
+}
+
+/** Prefer unique ids across devices even with a warm (non-fresh) cache. */
+function nextSeq(s: Store, key: keyof Store["seq"]): number {
+  const floor = Date.now();
+  if ((s.seq[key] || 0) < floor) s.seq[key] = floor;
+  return ++s.seq[key];
 }
 
 function byIdNewer<T extends { id: number; updated_at?: string; created_at?: string }>(
@@ -505,7 +512,7 @@ export const store = {
   
   createProject(data: Omit<Project, "id" | "created_at" | "updated_at">) {
     const s = getStore();
-    const id = ++s.seq.projects;
+    const id = nextSeq(s, "projects");
     const ts = now();
     const project: Project = {
       ...data,
@@ -551,7 +558,7 @@ export const store = {
     const s = getStore();
     const existing = s.stage_substeps.filter((x) => x.stage_id === stageId);
     const order_index = existing.length ? Math.max(...existing.map((x) => x.order_index)) + 1 : 0;
-    const id = ++s.seq.substages;
+    const id = nextSeq(s, "substages");
     s.stage_substeps.push({ id, stage_id: stageId, name, completed: false, order_index });
     persist();
     return id;
@@ -590,7 +597,7 @@ export const store = {
   
   addPhoto(data: Omit<Photo, "id" | "created_at">) {
     const s = getStore();
-    const id = ++s.seq.photos;
+    const id = nextSeq(s, "photos");
     const photo: Photo = { ...data, id, created_at: now() };
     s.photos.push(photo);
     persist();
@@ -632,7 +639,7 @@ export const store = {
   
   addExpense(data: Omit<Expense, "id" | "created_at">) {
     const s = getStore();
-    const id = ++s.seq.expenses;
+    const id = nextSeq(s, "expenses");
     const expense: Expense = { ...data, id, created_at: now() };
     s.expenses.push(expense);
     persist();
@@ -644,7 +651,7 @@ export const store = {
     const ids: number[] = [];
     const ts = now();
     for (const row of rows) {
-      const id = ++s.seq.expenses;
+      const id = nextSeq(s, "expenses");
       s.expenses.push({ ...row, id, created_at: ts });
       ids.push(id);
     }
@@ -697,7 +704,7 @@ export const store = {
   
   addActivity(data: Omit<ActivityLogEntry, "id" | "created_at">) {
     const s = getStore();
-    const id = ++s.seq.activity;
+    const id = nextSeq(s, "activity");
     const entry: ActivityLogEntry = { ...data, id, created_at: now() };
     s.activity_log.push(entry);
     persist();
@@ -707,7 +714,7 @@ export const store = {
     const s = getStore();
     const ts = now();
     stageNames.forEach((name, i) => {
-      const id = ++s.seq.stages;
+      const id = nextSeq(s, "stages");
       s.stages.push({
         id,
         project_id: projectId,
@@ -742,7 +749,7 @@ export const store = {
   
   addSettingDefaultStage(name: string) {
     const s = getStore();
-    const id = ++s.seq.setting_stages;
+    const id = nextSeq(s, "setting_stages");
     const order_index = s.settings.default_stages.length ? Math.max(...s.settings.default_stages.map((x) => x.order_index)) + 1 : 0;
     s.settings.default_stages.push({ id, name, order_index });
     persist();
@@ -766,7 +773,7 @@ export const store = {
   
   addSettingManager(name: string) {
     const s = getStore();
-    const id = ++s.seq.setting_managers;
+    const id = nextSeq(s, "setting_managers");
     s.settings.managers.push({ id, name });
     persist();
     return id;

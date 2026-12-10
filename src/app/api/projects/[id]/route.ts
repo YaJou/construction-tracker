@@ -180,7 +180,7 @@ export async function PATCH(
     }
 
     if (mode === "local") {
-      await ensureStoreReady({ fresh: true });
+      await ensureStoreReady();
       await withStoreBatch(() => {
         store.updateProject(id, updates as Parameters<typeof store.updateProject>[1]);
         store.addActivity({
@@ -217,7 +217,7 @@ export async function PATCH(
       console.error(updateError);
       if (isDbUnavailableMessage(updateError.message)) {
         forceLocalDbMode();
-        await ensureStoreReady({ fresh: true });
+        await ensureStoreReady();
         store.updateProject(id, updates as Parameters<typeof store.updateProject>[1]);
         await flushStore();
         return NextResponse.json({ ok: true, storage: "local" });

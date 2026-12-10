@@ -17,6 +17,7 @@ import { downloadSmetaPdf } from "@/lib/smetaPdf";
 import { ClipboardList, FileText, FileSpreadsheet, Loader2, Pencil, Trash2, Sparkles } from "lucide-react";
 import { LoadingBlock, SkeletonLines } from "@/components/ui/Loading";
 import { format } from "date-fns";
+import { ru } from "date-fns/locale";
 import { EXPENSE_CATEGORIES, LEGACY_EXPENSE_CATEGORIES } from "@/lib/constants";
 
 type ExpenseRow = {
@@ -47,6 +48,16 @@ function money(n: number) {
 
 function itemLabel(e: ExpenseRow) {
   return e.subcategory || e.description || "—";
+}
+
+function formatExpenseDate(d: string | null | undefined) {
+  if (!d) return "";
+  try {
+    const iso = d.length === 10 ? `${d}T12:00:00` : d;
+    return format(new Date(iso), "d MMM yyyy", { locale: ru });
+  } catch {
+    return d;
+  }
 }
 
 export function ProjectExpensesSection({
@@ -101,8 +112,9 @@ export function ProjectExpensesSection({
     return lineAmount(q, p);
   }, [quantity, unitPrice]);
 
-  const load = () => {
-    setLoading(true);
+  const load = (opts?: { soft?: boolean }) => {
+    const soft = Boolean(opts?.soft) && data != null;
+    if (!soft) setLoading(true);
     fetch(`/api/projects/${projectId}/expenses`)
       .then(async (r) => {
         const json = await r.json();
@@ -111,11 +123,14 @@ export function ProjectExpensesSection({
         setError("");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Ошибка загрузки"))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!soft) setLoading(false);
+      });
   };
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, reloadKey]);
 
   useEffect(() => {
@@ -157,6 +172,40 @@ export function ProjectExpensesSection({
     if (!subcategory.trim() || computedAmount <= 0) return;
     setAdding(true);
     setError("");
+    const q =
+      quantity.trim() === "" ? null : Number(quantity.replace(",", "."));
+    const p =
+      unitPrice.trim() === ""
+        ? null
+        : Number(unitPrice.replace(/\s/g, "").replace(",", "."));
+    const label = subcategory.trim();
+    const tempId = -Date.now();
+    const optimistic: ExpenseRow = {
+      id: tempId,
+      date,
+      category,
+      description: label,
+      subcategory: label,
+      quantity: q,
+      unit_price: p,
+      unit,
+      kind: kind || null,
+      amount: computedAmount,
+    };
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            expenses: [...prev.expenses, optimistic],
+            total_spent: prev.total_spent + computedAmount,
+            budget_remaining:
+              prev.budget_remaining != null
+                ? prev.budget_remaining - computedAmount
+                : prev.budget_remaining,
+          }
+        : prev
+    );
+    setQuantity("");
     try {
       const res = await fetch(`/api/projects/${projectId}/expenses`, {
         method: "POST",
@@ -164,13 +213,10 @@ export function ProjectExpensesSection({
         body: JSON.stringify({
           date,
           category,
-          subcategory: subcategory.trim(),
-          description: subcategory.trim(),
-          quantity: quantity.trim() === "" ? null : Number(quantity.replace(",", ".")),
-          unit_price:
-            unitPrice.trim() === ""
-              ? null
-              : Number(unitPrice.replace(/\s/g, "").replace(",", ".")),
+          subcategory: label,
+          description: label,
+          quantity: q,
+          unit_price: p,
           unit,
           kind: kind || null,
           amount: computedAmount,
@@ -178,11 +224,24 @@ export function ProjectExpensesSection({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Не удалось добавить");
-      setQuantity("");
-      load();
+      if (typeof json.id === "number") {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                expenses: prev.expenses.map((e) =>
+                  e.id === tempId ? { ...e, id: json.id } : e
+                ),
+              }
+            : prev
+        );
+      } else {
+        load({ soft: true });
+      }
       refetch();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
+      load({ soft: true });
     } finally {
       setAdding(false);
     }
@@ -206,7 +265,7 @@ export function ProjectExpensesSection({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Не удалось заполнить смету");
-      load();
+      load({ soft: true });
       refetch();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка заполнения");
@@ -347,7 +406,32 @@ export function ProjectExpensesSection({
     setSaving(false);
     if (res.ok) {
       setEditingId(null);
-      load();
+      setData((prev) => {
+        if (!prev) return prev;
+        const expenses = prev.expenses.map((e) =>
+          e.id === expenseId
+            ? {
+                ...e,
+                date: edit.date,
+                category: edit.category,
+                subcategory: edit.subcategory,
+                description: edit.subcategory,
+                unit: edit.unit || null,
+                quantity: q,
+                unit_price: p,
+                kind: edit.kind || null,
+                amount: lineAmount(q, p),
+              }
+            : e
+        );
+        const total_spent = expenses.reduce((s, e) => s + Number(e.amount), 0);
+        return {
+          ...prev,
+          expenses,
+          total_spent,
+          budget_remaining: prev.has_budget ? prev.budget - total_spent : prev.budget_remaining,
+        };
+      });
       refetch();
     } else {
       const j = await res.json().catch(() => ({}));
@@ -357,12 +441,32 @@ export function ProjectExpensesSection({
 
   const removeRow = async (expenseId: number) => {
     if (!window.confirm("Удалить позицию?")) return;
-    await fetch(`/api/projects/${projectId}/expenses`, {
+    const removed = data?.expenses.find((e) => e.id === expenseId);
+    setData((prev) => {
+      if (!prev) return prev;
+      const expenses = prev.expenses.filter((e) => e.id !== expenseId);
+      const total_spent = expenses.reduce((s, e) => s + Number(e.amount), 0);
+      return {
+        ...prev,
+        expenses,
+        total_spent,
+        budget_remaining: prev.has_budget ? prev.budget - total_spent : prev.budget_remaining,
+      };
+    });
+    const res = await fetch(`/api/projects/${projectId}/expenses`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ expenseId }),
     });
-    load();
+    if (!res.ok) {
+      load({ soft: true });
+      setError(
+        removed
+          ? `Не удалось удалить: ${itemLabel(removed)}`
+          : "Не удалось удалить позицию"
+      );
+      return;
+    }
     refetch();
   };
 
@@ -593,7 +697,8 @@ export function ProjectExpensesSection({
                         {money(sectionTotal)}
                       </span>
                     </div>
-                    <div className="hidden grid-cols-[minmax(0,1.6fr)_52px_72px_88px_100px_72px] gap-2 bg-cream/80 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted sm:grid">
+                    <div className="hidden grid-cols-[88px_minmax(0,1.5fr)_52px_72px_88px_100px_72px] gap-2 bg-cream/80 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted sm:grid">
+                      <span>Дата</span>
                       <span>Позиция</span>
                       <span>Ед.</span>
                       <span className="text-right">Кол-во</span>
@@ -682,10 +787,13 @@ export function ProjectExpensesSection({
                                   <div className="min-w-0">
                                     <p className="font-medium text-ink">{itemLabel(exp)}</p>
                                     <p className="text-caption text-muted">
+                                      {formatExpenseDate(exp.date)}
                                       {exp.kind
-                                        ? SMETA_KIND_LABELS[exp.kind as SmetaItemKind] ||
-                                          exp.kind
-                                        : null}
+                                        ? ` · ${
+                                            SMETA_KIND_LABELS[exp.kind as SmetaItemKind] ||
+                                            exp.kind
+                                          }`
+                                        : ""}
                                       {exp.unit ? ` · ${exp.unit}` : ""}
                                       {exp.quantity != null ? ` · ${exp.quantity}` : ""}
                                       {exp.unit_price != null
@@ -714,7 +822,10 @@ export function ProjectExpensesSection({
                                   </button>
                                 </div>
                               </div>
-                              <div className="hidden grid-cols-[minmax(0,1.6fr)_52px_72px_88px_100px_72px] items-center gap-2 sm:grid">
+                              <div className="hidden grid-cols-[88px_minmax(0,1.5fr)_52px_72px_88px_100px_72px] items-center gap-2 sm:grid">
+                                <span className="text-sm tabular-nums text-muted">
+                                  {formatExpenseDate(exp.date)}
+                                </span>
                                 <div className="min-w-0">
                                   <p className="truncate font-medium text-ink">
                                     {itemLabel(exp)}
