@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     const cityFilter = searchParams.get("city") ?? "";
     const foremanFilter = searchParams.get("foreman") ?? "";
     const objectTypeFilter = searchParams.get("object_type") ?? "";
-    const list = searchParams.get("list") ?? "active"; // active | completed | archived
+    const list = searchParams.get("list") ?? "all"; // all | active | completed | archived
 
     // 1. Все проекты (с фильтром доступа для не-руководителей)
     const mode = await resolveDbMode();
@@ -96,7 +96,9 @@ export async function GET(request: Request) {
     let allProjects = [...scopedProjects];
 
     // Фильтрация по list
-    if (list === "active") {
+    if (list === "all") {
+      allProjects = allProjects.filter((p) => !p.archived);
+    } else if (list === "active") {
       allProjects = allProjects.filter(
         (p) => !p.archived && p.status !== "completed"
       );
@@ -407,7 +409,9 @@ async function buildLocalProjectsResponse(filters: {
 }) {
   let projects = [...(await listProjectsLocal())];
 
-  if (filters.list === "active") {
+  if (filters.list === "all") {
+    projects = projects.filter((p) => !p.archived);
+  } else if (filters.list === "active") {
     projects = projects.filter((p) => !p.archived && p.status !== "completed");
   } else if (filters.list === "completed") {
     projects = projects.filter((p) => !p.archived && p.status === "completed");

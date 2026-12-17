@@ -133,6 +133,12 @@ export default function ProjectPage() {
   const { project: projectLabels, stage: stageLabels } = useStatusLabels();
   const { project, setProject, loading, error, refetch } = useProject(isNaN(id) ? null : id);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const selectTab = (tab: TabId) => {
+    setActiveTab(tab);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
   const [photoStageId, setPhotoStageId] = useState("");
   const [photoComment, setPhotoComment] = useState("");
   const [expensesVersion, setExpensesVersion] = useState(0);
@@ -671,10 +677,10 @@ export default function ProjectPage() {
 
   const openCommentOnCurrent = () => {
     if (!currentStage) {
-      setActiveTab("stages");
+      selectTab("stages");
       return;
     }
-    setActiveTab("stages");
+    selectTab("stages");
     setExpandedStages((prev) => new Set(prev).add(currentStage.id));
     setEditingCommentStageId(currentStage.id);
     setEditStageComment(currentStage.comment || "");
@@ -1177,7 +1183,7 @@ export default function ProjectPage() {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setActiveTab("overview");
+                selectTab("overview");
                 startEditingCard();
               }}
             >
@@ -1253,7 +1259,7 @@ export default function ProjectPage() {
             size="sm"
             className="min-h-10 flex-1"
             onClick={() => {
-              setActiveTab("overview");
+              selectTab("overview");
               startEditingCard();
             }}
           >
@@ -1351,7 +1357,7 @@ export default function ProjectPage() {
           <button
             key={tabId}
             type="button"
-            onClick={() => setActiveTab(tabId)}
+            onClick={() => selectTab(tabId)}
             className={cn(
               "inline-flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-[10px] px-1 py-2 text-[11px] font-medium leading-tight transition-colors sm:shrink-0 sm:flex-row sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm",
               activeTab === tabId
@@ -1383,17 +1389,17 @@ export default function ProjectPage() {
                   </button>
                 </li>
                 <li>
-                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => setActiveTab("stages")}>
+                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => selectTab("stages")}>
                     Отметьте текущий этап
                   </button>
                 </li>
                 <li>
-                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => setActiveTab("photos")}>
+                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => selectTab("photos")}>
                     Добавьте первое фото
                   </button>
                 </li>
                 <li>
-                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => setActiveTab("expenses")}>
+                  <button type="button" className="text-orange font-medium hover:underline" onClick={() => selectTab("expenses")}>
                     Добавьте позицию в смету
                   </button>
                 </li>
@@ -1682,7 +1688,7 @@ export default function ProjectPage() {
               </div>
               <Button
                 size="sm"
-                onClick={() => setActiveTab("expenses")}
+                onClick={() => selectTab("expenses")}
                 className="shrink-0 bg-orange hover:bg-orange/90 text-white border-0"
               >
                 <DollarSign className="w-4 h-4 mr-1.5" />
@@ -1758,13 +1764,13 @@ export default function ProjectPage() {
                   id: "photo",
                   label: "Добавить фото",
                   icon: Camera,
-                  onClick: () => setActiveTab("photos"),
+                  onClick: () => selectTab("photos"),
                 },
               {
                 id: "expense",
                 label: "Добавить в смету",
                 icon: DollarSign,
-                onClick: () => setActiveTab("expenses"),
+                onClick: () => selectTab("expenses"),
               },
                 {
                   id: "comment",
@@ -1803,7 +1809,7 @@ export default function ProjectPage() {
                 <button
                   type="button"
                   className="text-sm text-orange font-medium hover:underline"
-                  onClick={() => setActiveTab("activity")}
+                  onClick={() => selectTab("activity")}
                 >
                   Журнал
                 </button>
@@ -1841,7 +1847,7 @@ export default function ProjectPage() {
                 <button
                   type="button"
                   className="text-sm text-orange font-medium hover:underline"
-                  onClick={() => setActiveTab("photos")}
+                  onClick={() => selectTab("photos")}
                 >
                   Все фото
                 </button>
@@ -1854,7 +1860,7 @@ export default function ProjectPage() {
                     <button
                       key={photo.id}
                       type="button"
-                      onClick={() => setActiveTab("photos")}
+                      onClick={() => selectTab("photos")}
                       className="aspect-square rounded-[10px] overflow-hidden bg-surface"
                     >
                       {photo.file_path.startsWith("/placeholder") ? (

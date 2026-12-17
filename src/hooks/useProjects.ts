@@ -35,7 +35,7 @@ export interface FilterOptions {
   responsibles: string[];
 }
 
-export type ProjectListType = "active" | "completed" | "archived";
+export type ProjectListType = "all" | "active" | "completed" | "archived";
 
 const STALE_MS = 15_000;
 

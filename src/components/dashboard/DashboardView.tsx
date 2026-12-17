@@ -38,9 +38,10 @@ import { ru } from "date-fns/locale";
 
 type Period = "today" | "7d" | "30d";
 type ViewMode = "cards" | "list";
-type ListType = "active" | "completed" | "archived";
+type ListType = "all" | "active" | "completed" | "archived";
 
 const LIST_TABS: { value: ListType; label: string }[] = [
+  { value: "all", label: "Все" },
   { value: "active", label: "Активные" },
   { value: "completed", label: "Завершенные" },
   { value: "archived", label: "Архив" },
@@ -111,7 +112,7 @@ export default function DashboardPage() {
   const searchParams = useSearchParams();
   const objectTypeFromUrl = searchParams.get("object_type") || "";
   const { project: statusLabels } = useStatusLabels();
-  const [listType, setListType] = useState<ListType>("active");
+  const [listType, setListType] = useState<ListType>("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [managerFilter, setManagerFilter] = useState("");
@@ -238,12 +239,17 @@ export default function DashboardPage() {
 
   // Keep last active list for side panels when switching tabs.
   useEffect(() => {
-    if (listType === "active" && !loading) {
-      setKpiProjects(projects);
+    if ((listType === "active" || listType === "all") && !loading) {
+      setKpiProjects(
+        listType === "all"
+          ? projects.filter((p) => p.status !== "completed")
+          : projects
+      );
     }
   }, [listType, projects, loading]);
 
-  const sidePanelsLoading = listType === "active" ? loading : false;
+  const sidePanelsLoading =
+    listType === "active" || listType === "all" ? loading : false;
   const activityPanelLoading = period === "today" ? todayLoading : sidePanelsLoading;
 
   useEffect(() => {
@@ -294,7 +300,11 @@ export default function DashboardPage() {
     const source = kpiProjects;
     const activeCount =
       periodStats?.active_count ??
-      (listType === "active" ? projects.length : source.length);
+      (listType === "active"
+        ? projects.length
+        : listType === "all"
+          ? projects.filter((p) => p.status !== "completed").length
+          : source.length);
     const nearest = [...source]
       .filter((p) => p.planned_end_date && p.status !== "completed")
       .sort(
