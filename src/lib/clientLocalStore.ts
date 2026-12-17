@@ -16,6 +16,7 @@ export type ClientLocalProject = {
   area_sqm: number | null;
   note: string | null;
   archived?: boolean;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
   progress_percent?: number;
@@ -74,18 +75,37 @@ export function setClientLocalArchived(id: number, archived: boolean) {
   writeAll(all);
 }
 
+export function setClientLocalDeleted(id: number, deleted: boolean) {
+  const all = readAll();
+  const idx = all.findIndex((p) => p.id === id);
+  if (idx < 0) return;
+  all[idx] = {
+    ...all[idx],
+    deleted_at: deleted ? new Date().toISOString() : null,
+    archived: deleted ? false : all[idx].archived,
+    updated_at: new Date().toISOString(),
+  };
+  writeAll(all);
+}
+
+export function removeClientLocalProject(id: number) {
+  writeAll(readAll().filter((p) => p.id !== id));
+}
+
 /** Overwrite device cache from shared server list (keeps phones/PC in sync). */
 export function replaceClientLocalProjects(projects: ClientLocalProject[]) {
   writeAll(projects.map((p) => ({ ...p, storage: p.storage || "local" })));
 }
 
-export function mergeProjectsWithClientLocal<T extends { id: number; archived?: boolean }>(
+export function mergeProjectsWithClientLocal<T extends { id: number; archived?: boolean; deleted_at?: string | null }>(
   remote: T[]
 ): Array<T | ClientLocalProject> {
   const local = listClientLocalProjects();
   if (local.length === 0) return remote;
   const remoteIds = new Set(remote.map((p) => p.id));
-  // Active list: don't re-inject archived local-only cards
-  const extras = local.filter((p) => !remoteIds.has(p.id) && !p.archived);
+  // Don't re-inject archived/trashed local-only cards into normal lists
+  const extras = local.filter(
+    (p) => !remoteIds.has(p.id) && !p.archived && !p.deleted_at
+  );
   return [...extras, ...remote];
 }

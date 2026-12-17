@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useProject } from "@/hooks/useProject";
@@ -128,6 +128,7 @@ function CircularProgress({ value, size = 120 }: { value: number; size?: number 
 
 export default function ProjectPage() {
   const params = useParams();
+  const router = useRouter();
   const id = Number(params.id);
   const { displayName } = useAuth();
   const { project: projectLabels, stage: stageLabels } = useStatusLabels();
@@ -137,6 +138,73 @@ export default function ProjectPage() {
     setActiveTab(tab);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+  const [deleting, setDeleting] = useState<"trash" | "restore" | "purge" | null>(null);
+
+  const moveProjectToTrash = async () => {
+    if (!project || deleting) return;
+    if (
+      !window.confirm(
+        "Переместить объект в корзину? Его не будет в списках, но можно восстановить."
+      )
+    ) {
+      return;
+    }
+    setMenuOpen(false);
+    setDeleting("trash");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleted: true }),
+      });
+      if (!res.ok) throw new Error("fail");
+      router.push("/");
+    } catch {
+      setDeleting(null);
+      window.alert("Не удалось переместить в корзину");
+    }
+  };
+
+  const restoreProjectFromTrash = async () => {
+    if (!project || deleting) return;
+    setMenuOpen(false);
+    setDeleting("restore");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleted: false }),
+      });
+      if (!res.ok) throw new Error("fail");
+      setProject((prev) => (prev ? { ...prev, deleted_at: null } : prev));
+      await refetch();
+    } catch {
+      window.alert("Не удалось восстановить");
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  const purgeProjectForever = async () => {
+    if (!project || deleting) return;
+    if (
+      !window.confirm(
+        "Удалить объект навсегда? Смета, фото и этапы тоже удалятся. Это нельзя отменить."
+      )
+    ) {
+      return;
+    }
+    setMenuOpen(false);
+    setDeleting("purge");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("fail");
+      router.push("/");
+    } catch {
+      setDeleting(null);
+      window.alert("Не удалось удалить навсегда");
     }
   };
   const [photoStageId, setPhotoStageId] = useState("");
@@ -1215,37 +1283,70 @@ export default function ProjectPage() {
                   className="absolute right-0 z-20 mt-1 min-w-[200px] rounded-[12px] border border-line bg-white py-1 shadow-soft"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
-                    disabled={!!archiving}
-                    onClick={async () => {
-                      setMenuOpen(false);
-                      const newArchived = !project.archived;
-                      setArchiving(newArchived ? "archive" : "restore");
-                      try {
-                        await fetch(`/api/projects/${project.id}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ archived: newArchived }),
-                        });
-                        setProject((prev) =>
-                          prev ? { ...prev, archived: newArchived } : prev
-                        );
-                        await refetch();
-                      } finally {
-                        setArchiving(null);
-                      }
-                    }}
-                  >
-                    {archiving === "archive"
-                      ? "Архивируем…"
-                      : archiving === "restore"
-                        ? "Восстанавливаем…"
-                        : project.archived
-                          ? "Восстановить из архива"
-                          : "В архив"}
-                  </button>
+                  {project.deleted_at ? (
+                    <>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
+                        disabled={!!deleting}
+                        onClick={() => void restoreProjectFromTrash()}
+                      >
+                        {deleting === "restore"
+                          ? "Восстанавливаем…"
+                          : "Восстановить из корзины"}
+                      </button>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-60"
+                        disabled={!!deleting}
+                        onClick={() => void purgeProjectForever()}
+                      >
+                        {deleting === "purge" ? "Удаляем…" : "Удалить навсегда"}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
+                        disabled={!!archiving}
+                        onClick={async () => {
+                          setMenuOpen(false);
+                          const newArchived = !project.archived;
+                          setArchiving(newArchived ? "archive" : "restore");
+                          try {
+                            await fetch(`/api/projects/${project.id}`, {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ archived: newArchived }),
+                            });
+                            setProject((prev) =>
+                              prev ? { ...prev, archived: newArchived } : prev
+                            );
+                            await refetch();
+                          } finally {
+                            setArchiving(null);
+                          }
+                        }}
+                      >
+                        {archiving === "archive"
+                          ? "Архивируем…"
+                          : archiving === "restore"
+                            ? "Восстанавливаем…"
+                            : project.archived
+                              ? "Восстановить из архива"
+                              : "В архив"}
+                      </button>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-60"
+                        disabled={!!deleting}
+                        onClick={() => void moveProjectToTrash()}
+                      >
+                        {deleting === "trash" ? "В корзину…" : "В корзину"}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1297,37 +1398,70 @@ export default function ProjectPage() {
                 className="absolute right-0 z-20 mt-1 min-w-[200px] rounded-[12px] border border-line bg-white py-1 shadow-soft"
                 onClick={(e) => e.stopPropagation()}
               >
-                <button
-                  type="button"
-                  className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
-                  disabled={!!archiving}
-                  onClick={async () => {
-                    setMenuOpen(false);
-                    const newArchived = !project.archived;
-                    setArchiving(newArchived ? "archive" : "restore");
-                    try {
-                      await fetch(`/api/projects/${project.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ archived: newArchived }),
-                      });
-                      setProject((prev) =>
-                        prev ? { ...prev, archived: newArchived } : prev
-                      );
-                      await refetch();
-                    } finally {
-                      setArchiving(null);
-                    }
-                  }}
-                >
-                  {archiving === "archive"
-                    ? "Архивируем…"
-                    : archiving === "restore"
-                      ? "Восстанавливаем…"
-                      : project.archived
-                        ? "Восстановить из архива"
-                        : "В архив"}
-                </button>
+                {project.deleted_at ? (
+                  <>
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
+                      disabled={!!deleting}
+                      onClick={() => void restoreProjectFromTrash()}
+                    >
+                      {deleting === "restore"
+                        ? "Восстанавливаем…"
+                        : "Восстановить из корзины"}
+                    </button>
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-60"
+                      disabled={!!deleting}
+                      onClick={() => void purgeProjectForever()}
+                    >
+                      {deleting === "purge" ? "Удаляем…" : "Удалить навсегда"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-surface disabled:opacity-60"
+                      disabled={!!archiving}
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        const newArchived = !project.archived;
+                        setArchiving(newArchived ? "archive" : "restore");
+                        try {
+                          await fetch(`/api/projects/${project.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ archived: newArchived }),
+                          });
+                          setProject((prev) =>
+                            prev ? { ...prev, archived: newArchived } : prev
+                          );
+                          await refetch();
+                        } finally {
+                          setArchiving(null);
+                        }
+                      }}
+                    >
+                      {archiving === "archive"
+                        ? "Архивируем…"
+                        : archiving === "restore"
+                          ? "Восстанавливаем…"
+                          : project.archived
+                            ? "Восстановить из архива"
+                            : "В архив"}
+                    </button>
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-60"
+                      disabled={!!deleting}
+                      onClick={() => void moveProjectToTrash()}
+                    >
+                      {deleting === "trash" ? "В корзину…" : "В корзину"}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>

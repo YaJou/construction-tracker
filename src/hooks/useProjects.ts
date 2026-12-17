@@ -21,6 +21,8 @@ export interface ProjectListItem {
   total_stages: number;
   completed_stages: number;
   updated_at: string;
+  archived?: boolean;
+  deleted_at?: string | null;
   preview_photos?: { file_path: string; comment: string | null }[];
   last_activity_at?: string | null;
   last_activity_summary?: string | null;
@@ -35,7 +37,7 @@ export interface FilterOptions {
   responsibles: string[];
 }
 
-export type ProjectListType = "all" | "active" | "completed" | "archived";
+export type ProjectListType = "all" | "active" | "completed" | "archived" | "trash";
 
 const STALE_MS = 15_000;
 
@@ -105,7 +107,8 @@ export function useProjects(
           object_type: null,
           area_sqm: null,
           note: null,
-          archived: false,
+          archived: Boolean(p.archived),
+          deleted_at: p.deleted_at ?? null,
           created_at: p.updated_at,
           updated_at: p.updated_at,
           progress_percent: p.progress_percent,

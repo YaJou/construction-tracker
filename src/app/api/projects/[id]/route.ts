@@ -143,6 +143,48 @@ export async function PATCH(
     if (!id) return NextResponse.json({ error: "Неверный ID" }, { status: 400 });
 
     const body = await request.json();
+
+    const mode = await resolveDbMode();
+    if (mode !== "local") {
+      const access = await assertProjectAccess(auth.ctx, id);
+      if (!access.ok) return access.response;
+    }
+
+    // Soft-delete / restore from trash
+    if (body.deleted === true || body.deleted === false) {
+      const deletedAt = body.deleted ? new Date().toISOString() : null;
+      if (mode === "local") {
+        await ensureStoreReady();
+        await withStoreBatch(() => {
+          store.updateProject(id, {
+            deleted_at: deletedAt,
+            ...(body.deleted ? { archived: false } : {}),
+          });
+          store.addActivity({
+            project_id: id,
+            action_type: body.deleted ? "deleted" : "updated",
+            entity_type: "project",
+            entity_id: id,
+            details: body.deleted
+              ? "Объект перемещён в корзину"
+              : "Объект восстановлен из корзины",
+            user_name: actorName(auth.ctx),
+          });
+        });
+        await flushStore();
+        return NextResponse.json({ ok: true, storage: "local", deleted: body.deleted });
+      }
+      // Supabase path: prefer local store (column may not exist)
+      forceLocalDbMode();
+      await ensureStoreReady();
+      store.updateProject(id, {
+        deleted_at: deletedAt,
+        ...(body.deleted ? { archived: false } : {}),
+      });
+      await flushStore();
+      return NextResponse.json({ ok: true, storage: "local", deleted: body.deleted });
+    }
+
     const fields = [
       "name",
       "client",
@@ -172,12 +214,6 @@ export async function PATCH(
       Object.keys(updates).length === 2 &&
       updates.archived !== undefined &&
       updates.updated_at !== undefined;
-
-    const mode = await resolveDbMode();
-    if (mode !== "local") {
-      const access = await assertProjectAccess(auth.ctx, id);
-      if (!access.ok) return access.response;
-    }
 
     if (mode === "local") {
       await ensureStoreReady();
@@ -238,5 +274,36 @@ export async function PATCH(
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: "Ошибка обновления" }, { status: 500 });
+  }
+}
+
+/** Permanent delete — removes project and related data from the shared store. */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireWriteAuth();
+  if (!auth.ok) return auth.response;
+  try {
+    const id = Number((await params).id);
+    if (!id) return NextResponse.json({ error: "Неверный ID" }, { status: 400 });
+
+    const mode = await resolveDbMode();
+    if (mode !== "local") {
+      const access = await assertProjectAccess(auth.ctx, id);
+      if (!access.ok) return access.response;
+    }
+
+    await ensureStoreReady();
+    const existing = store.getProject(id);
+    if (!existing) {
+      return NextResponse.json({ error: "Проект не найден" }, { status: 404 });
+    }
+    store.removeProject(id);
+    await flushStore();
+    return NextResponse.json({ ok: true, storage: "local", purged: true });
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: "Ошибка удаления" }, { status: 500 });
   }
 }

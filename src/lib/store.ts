@@ -27,6 +27,8 @@ export interface Project {
   area_sqm: number | null;
   note: string | null;
   archived?: boolean;
+  /** Soft-deleted — hidden from lists, shown in Корзина */
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -535,6 +537,21 @@ export const store = {
     const p = s.projects.find((x) => x.id === id);
     if (!p) return;
     Object.assign(p, data, { updated_at: now() });
+    persist();
+  },
+
+  /** Permanently remove project and all related rows. */
+  removeProject(id: number) {
+    const s = getStore();
+    const stageIds = new Set(
+      s.stages.filter((st) => st.project_id === id).map((st) => st.id)
+    );
+    s.projects = s.projects.filter((p) => p.id !== id);
+    s.stages = s.stages.filter((st) => st.project_id !== id);
+    s.stage_substeps = s.stage_substeps.filter((sub) => !stageIds.has(sub.stage_id));
+    s.photos = s.photos.filter((p) => p.project_id !== id);
+    s.expenses = s.expenses.filter((e) => e.project_id !== id);
+    s.activity_log = s.activity_log.filter((a) => a.project_id !== id);
     persist();
   },
   

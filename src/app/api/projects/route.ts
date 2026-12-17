@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     const cityFilter = searchParams.get("city") ?? "";
     const foremanFilter = searchParams.get("foreman") ?? "";
     const objectTypeFilter = searchParams.get("object_type") ?? "";
-    const list = searchParams.get("list") ?? "all"; // all | active | completed | archived
+    const list = searchParams.get("list") ?? "all"; // all | active | completed | archived | trash
 
     // 1. Все проекты (с фильтром доступа для не-руководителей)
     const mode = await resolveDbMode();
@@ -96,18 +96,22 @@ export async function GET(request: Request) {
     let allProjects = [...scopedProjects];
 
     // Фильтрация по list
-    if (list === "all") {
-      allProjects = allProjects.filter((p) => !p.archived);
+    if (list === "trash") {
+      allProjects = allProjects.filter((p) => !!p.deleted_at);
+    } else if (list === "all") {
+      allProjects = allProjects.filter((p) => !p.archived && !p.deleted_at);
     } else if (list === "active") {
       allProjects = allProjects.filter(
-        (p) => !p.archived && p.status !== "completed"
+        (p) => !p.archived && !p.deleted_at && p.status !== "completed"
       );
     } else if (list === "completed") {
       allProjects = allProjects.filter(
-        (p) => !p.archived && p.status === "completed"
+        (p) => !p.archived && !p.deleted_at && p.status === "completed"
       );
     } else if (list === "archived") {
-      allProjects = allProjects.filter((p) => !!p.archived);
+      allProjects = allProjects.filter((p) => !!p.archived && !p.deleted_at);
+    } else {
+      allProjects = allProjects.filter((p) => !p.deleted_at);
     }
 
     // Для фильтров — только доступные объекты
@@ -409,14 +413,22 @@ async function buildLocalProjectsResponse(filters: {
 }) {
   let projects = [...(await listProjectsLocal())];
 
-  if (filters.list === "all") {
-    projects = projects.filter((p) => !p.archived);
+  if (filters.list === "trash") {
+    projects = projects.filter((p) => !!p.deleted_at);
+  } else if (filters.list === "all") {
+    projects = projects.filter((p) => !p.archived && !p.deleted_at);
   } else if (filters.list === "active") {
-    projects = projects.filter((p) => !p.archived && p.status !== "completed");
+    projects = projects.filter(
+      (p) => !p.archived && !p.deleted_at && p.status !== "completed"
+    );
   } else if (filters.list === "completed") {
-    projects = projects.filter((p) => !p.archived && p.status === "completed");
+    projects = projects.filter(
+      (p) => !p.archived && !p.deleted_at && p.status === "completed"
+    );
   } else if (filters.list === "archived") {
-    projects = projects.filter((p) => !!p.archived);
+    projects = projects.filter((p) => !!p.archived && !p.deleted_at);
+  } else {
+    projects = projects.filter((p) => !p.deleted_at);
   }
 
   if (filters.status) projects = projects.filter((p) => p.status === filters.status);

@@ -32,19 +32,24 @@ import {
   Loader2,
 } from "lucide-react";
 import { LoadingBlock, SkeletonCards } from "@/components/ui/Loading";
-import { setClientLocalArchived } from "@/lib/clientLocalStore";
+import {
+  removeClientLocalProject,
+  setClientLocalArchived,
+  setClientLocalDeleted,
+} from "@/lib/clientLocalStore";
 import { differenceInCalendarDays, format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
 
 type Period = "today" | "7d" | "30d";
 type ViewMode = "cards" | "list";
-type ListType = "all" | "active" | "completed" | "archived";
+type ListType = "all" | "active" | "completed" | "archived" | "trash";
 
 const LIST_TABS: { value: ListType; label: string }[] = [
   { value: "all", label: "Все" },
   { value: "active", label: "Активные" },
   { value: "completed", label: "Завершенные" },
   { value: "archived", label: "Архив" },
+  { value: "trash", label: "Корзина" },
 ];
 
 /** Demo cards only when NEXT_PUBLIC_DEMO_MODE=true — never mixed into production by default. */
@@ -487,6 +492,100 @@ export default function DashboardPage() {
     }
   }
 
+  async function moveToTrash(id: number) {
+    if (id < 0 || archivingIds.includes(id)) return;
+    if (
+      !window.confirm(
+        "Переместить объект в корзину? Его не будет в списках, но можно восстановить."
+      )
+    ) {
+      return;
+    }
+    setMenuOpenId(null);
+    setArchivingIds((prev) => [...prev, id]);
+    setArchiveToast("В корзину…");
+    setClientLocalDeleted(id, true);
+    try {
+      const res = await fetch(`/api/projects/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleted: true }),
+      });
+      if (!res.ok) {
+        setClientLocalDeleted(id, false);
+        setArchiveToast("Не удалось удалить. Попробуйте ещё раз.");
+        return;
+      }
+      setArchiveToast("Объект в корзине");
+      void refetch();
+    } catch {
+      setClientLocalDeleted(id, false);
+      setArchiveToast("Не удалось удалить. Проверьте сеть.");
+    } finally {
+      setArchivingIds((prev) => prev.filter((x) => x !== id));
+      window.setTimeout(() => setArchiveToast(null), 2500);
+    }
+  }
+
+  async function restoreFromTrash(id: number) {
+    if (id < 0 || archivingIds.includes(id)) return;
+    setMenuOpenId(null);
+    setArchivingIds((prev) => [...prev, id]);
+    setArchiveToast("Восстанавливаем…");
+    setClientLocalDeleted(id, false);
+    try {
+      const res = await fetch(`/api/projects/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleted: false }),
+      });
+      if (!res.ok) {
+        setClientLocalDeleted(id, true);
+        setArchiveToast("Не удалось восстановить.");
+        return;
+      }
+      setArchiveToast("Объект восстановлен");
+      void refetch();
+    } catch {
+      setClientLocalDeleted(id, true);
+      setArchiveToast("Не удалось восстановить. Проверьте сеть.");
+    } finally {
+      setArchivingIds((prev) => prev.filter((x) => x !== id));
+      window.setTimeout(() => setArchiveToast(null), 2500);
+    }
+  }
+
+  async function purgeForever(id: number) {
+    if (id < 0 || archivingIds.includes(id)) return;
+    if (
+      !window.confirm(
+        "Удалить объект навсегда? Смета, фото и этапы тоже удалятся. Это нельзя отменить."
+      )
+    ) {
+      return;
+    }
+    setMenuOpenId(null);
+    setArchivingIds((prev) => [...prev, id]);
+    setArchiveToast("Удаляем навсегда…");
+    removeClientLocalProject(id);
+    try {
+      const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setArchiveToast("Не удалось удалить навсегда.");
+        void refetch();
+        return;
+      }
+      setArchiveToast("Объект удалён навсегда");
+      void refetch();
+    } catch {
+      setArchiveToast("Не удалось удалить. Проверьте сеть.");
+      void refetch();
+    } finally {
+      setArchivingIds((prev) => prev.filter((x) => x !== id));
+      window.setTimeout(() => setArchiveToast(null), 2500);
+    }
+  }
+
   const firstPhotoHref =
     kpiProjects[0] ? `/projects/${kpiProjects[0].id}` : "/projects/new";
 
@@ -858,27 +957,41 @@ export default function DashboardPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-[18px] bg-cream text-orange">
               <Home className="w-8 h-8" aria-hidden />
             </div>
-            <h3 className="mt-5 text-xl font-semibold text-ink">Создайте первый объект</h3>
+            <h3 className="mt-5 text-xl font-semibold text-ink">
+              {listType === "trash"
+                ? "Корзина пуста"
+                : listType === "archived"
+                  ? "В архиве пока пусто"
+                  : listType === "completed"
+                    ? "Нет завершённых объектов"
+                    : "Создайте первый объект"}
+            </h3>
             <p className="mt-2 text-sm text-muted max-w-md mx-auto">
-              Добавьте карточку объекта — этапы, фото и расходы появятся в одном месте.
+              {listType === "trash"
+                ? "Удалённые объекты появятся здесь — их можно восстановить или стереть навсегда."
+                : "Добавьте карточку объекта — этапы, фото и расходы появятся в одном месте."}
             </p>
-            <Link
-              href="/projects/new"
-              className="mt-6 inline-flex h-[42px] items-center gap-2 rounded-[10px] bg-orange px-5 text-sm font-semibold text-white"
-            >
-              <Plus className="w-4 h-4" />
-              Новый объект
-            </Link>
-            <div className="mt-8 grid gap-2 sm:grid-cols-3 max-w-xl mx-auto text-left">
-              {["Добавьте этапы", "Прикрепите фото", "Сформируйте отчёт"].map((t) => (
-                <div
-                  key={t}
-                  className="rounded-[12px] border border-line bg-page px-3 py-3 text-sm text-muted"
+            {listType !== "trash" && (
+              <>
+                <Link
+                  href="/projects/new"
+                  className="mt-6 inline-flex h-[42px] items-center gap-2 rounded-[10px] bg-orange px-5 text-sm font-semibold text-white"
                 >
-                  {t}
+                  <Plus className="w-4 h-4" />
+                  Новый объект
+                </Link>
+                <div className="mt-8 grid gap-2 sm:grid-cols-3 max-w-xl mx-auto text-left">
+                  {["Добавьте этапы", "Прикрепите фото", "Сформируйте отчёт"].map((t) => (
+                    <div
+                      key={t}
+                      className="rounded-[12px] border border-line bg-page px-3 py-3 text-sm text-muted"
+                    >
+                      {t}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
           </div>
         ) : viewMode === "cards" ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -887,6 +1000,7 @@ export default function DashboardPage() {
                 key={project.id}
                 project={project}
                 isDemo={project.id < 0}
+                inTrash={listType === "trash"}
                 menuOpen={menuOpenId === project.id}
                 onMenuToggle={(e) => {
                   e.preventDefault();
@@ -894,6 +1008,9 @@ export default function DashboardPage() {
                   setMenuOpenId(menuOpenId === project.id ? null : project.id);
                 }}
                 onArchive={() => archiveProject(project.id)}
+                onTrash={() => moveToTrash(project.id)}
+                onRestore={() => restoreFromTrash(project.id)}
+                onPurge={() => purgeForever(project.id)}
                 onPreviewPhoto={(photo) =>
                   setPreviewPhoto({
                     src: photo.file_path,
@@ -1133,16 +1250,24 @@ export default function DashboardPage() {
 function ProjectCard({
   project,
   isDemo,
+  inTrash,
   menuOpen,
   onMenuToggle,
   onArchive,
+  onTrash,
+  onRestore,
+  onPurge,
   onPreviewPhoto,
 }: {
   project: ProjectListItem;
   isDemo: boolean;
+  inTrash?: boolean;
   menuOpen: boolean;
   onMenuToggle: (e: React.MouseEvent) => void;
   onArchive: () => void;
+  onTrash: () => void;
+  onRestore: () => void;
+  onPurge: () => void;
   onPreviewPhoto: (photo: { file_path: string; comment: string | null }) => void;
 }) {
   const { project: statusLabels } = useStatusLabels();
@@ -1200,14 +1325,41 @@ function ProjectCard({
                 >
                   Создать отчёт
                 </Link>
-                {!isDemo && (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2.5 text-sm text-ink hover:bg-page"
-                    onClick={onArchive}
-                  >
-                    Архивировать
-                  </button>
+                {!isDemo && inTrash && (
+                  <>
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2.5 text-sm text-ink hover:bg-page"
+                      onClick={onRestore}
+                    >
+                      Восстановить
+                    </button>
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                      onClick={onPurge}
+                    >
+                      Удалить навсегда
+                    </button>
+                  </>
+                )}
+                {!isDemo && !inTrash && (
+                  <>
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2.5 text-sm text-ink hover:bg-page"
+                      onClick={onArchive}
+                    >
+                      Архивировать
+                    </button>
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                      onClick={onTrash}
+                    >
+                      В корзину
+                    </button>
+                  </>
                 )}
               </div>
             )}

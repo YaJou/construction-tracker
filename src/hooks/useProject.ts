@@ -48,6 +48,7 @@ export interface ProjectDetail {
   budget_remaining: number;
   stages: Stage[];
   archived?: boolean;
+  deleted_at?: string | null;
   last_activity?: { created_at: string; details: string | null } | null;
   timeline_entries?: { created_at: string; details: string | null }[];
 }
@@ -93,6 +94,7 @@ export function useProject(id: number | null) {
             local.budget_remaining ?? (Number(local.budget) || 0),
           stages: (local.stages as Stage[]) ?? [],
           archived: local.archived,
+          deleted_at: local.deleted_at ?? null,
           last_activity: local.last_activity_at
             ? {
                 created_at: local.last_activity_at,
@@ -129,6 +131,7 @@ export function useProject(id: number | null) {
             local.budget_remaining ?? (Number(local.budget) || 0),
           stages: (local.stages as Stage[]) ?? [],
           archived: local.archived,
+          deleted_at: local.deleted_at ?? null,
           last_activity: null,
           timeline_entries: [],
         });
